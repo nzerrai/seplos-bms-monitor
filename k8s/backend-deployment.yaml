@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bms-backend
+  namespace: bms-monitor
+  labels:
+    app: bms-backend
+    component: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: bms-backend
+  template:
+    metadata:
+      labels:
+        app: bms-backend
+        component: backend
+    spec:
+      containers:
+      - name: backend
+        image: bms-backend:latest
+        imagePullPolicy: Never  # Pour images locales
+        ports:
+        - name: http
+          containerPort: 8081
+          protocol: TCP
+        env:
+        - name: SPRING_PROFILES_ACTIVE
+          value: "prod"
+        - name: MQTT_BROKER_URL
+          value: "tcp://mqtt-broker:1883"
+        - name: MQTT_TOPIC
+          value: "seplos/#"
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "250m"
+          limits:
+            memory: "1Gi"
+            cpu: "1000m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bms-backend
+  namespace: bms-monitor
+  labels:
+    app: bms-backend
+spec:
+  type: ClusterIP
+  ports:
+  - name: http
+    port: 8081
+    targetPort: 8081
+    protocol: TCP
+  selector:
+    app: bms-backend

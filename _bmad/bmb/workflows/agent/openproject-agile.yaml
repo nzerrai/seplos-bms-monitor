@@ -1,0 +1,33 @@
+# BMAD Workflow: Gestion Agile OpenProject
+# Ce workflow orchestre la gestion du backlog, des sprints, epics, user stories et issues via l'agent OpenProject.
+
+steps:
+  - name: synchronise-backlog
+    agent: openproject
+    action: resync_user_stories
+    persona: scrum-master
+    description: Synchronise le backlog et les user stories depuis OpenProject.
+
+  - name: create-epic
+    agent: openproject
+    action: create_openproject_tickets
+    persona: scrum-master
+    description: Crée un epic et ses user stories dans OpenProject.
+
+  - name: sprint-management
+    agent: openproject
+    action: test_epic_story_sprint
+    persona: scrum-master
+    description: Gère la création et l’affectation des sprints.
+
+  - name: get-user-info
+    agent: openproject
+    action: test_get_user
+    persona: scrum-master
+    description: Vérifie la connexion et récupère les infos utilisateur OpenProject.
+
+  - name: reporting
+    agent: openproject
+    action: list_openproject_projects.py
+    persona: scrum-master
+    description: Liste les projets et génère un reporting synthétique.

@@ -1,0 +1,23 @@
+[
+  {
+    "id": 101,
+    "subject": "Connexion utilisateur OpenProject",
+    "description": "En tant qu'utilisateur, je veux me connecter à OpenProject pour accéder à mes projets.",
+    "status": "Nouveau",
+    "type": "User Story"
+  },
+  {
+    "id": 102,
+    "subject": "Création d'un epic",
+    "description": "En tant que PO, je veux créer un epic pour regrouper plusieurs user stories.",
+    "status": "En cours",
+    "type": "Epic"
+  },
+  {
+    "id": 103,
+    "subject": "Synchronisation du backlog",
+    "description": "En tant que SM, je veux synchroniser le backlog entre BMAD et OpenProject.",
+    "status": "À faire",
+    "type": "User Story"
+  }
+]

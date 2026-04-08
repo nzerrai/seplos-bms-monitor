@@ -1,0 +1,339 @@
+package com.seplos.bms.mqtt;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.seplos.bms.model.*;
+import com.seplos.bms.service.BmsSnapshotService;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.messaging.Message;
+import org.springframework.messaging.MessageHandler;
+import org.springframework.messaging.MessagingException;
+import org.springframework.stereotype.Component;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Parser MQTT pour le nouveau modèle de données
+ */
+@Slf4j
+@Component
+public class MqttBmsParser implements MessageHandler {
+
+    private final BmsSnapshotService snapshotService;
+    private final ObjectMapper objectMapper;
+
+    public MqttBmsParser(BmsSnapshotService snapshotService, ObjectMapper objectMapper) {
+        this.snapshotService = snapshotService;
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    public void handleMessage(Message<?> message) throws MessagingException {
+        try {
+            String payload = message.getPayload().toString();
+            String topic = (String) message.getHeaders().get("mqtt_receivedTopic");
+            
+            log.info("📨 Message MQTT reçu sur topic: {}", topic);
+            log.info("📏 Taille du payload: {} bytes", payload.length());
+            log.info("📋 Payload brut complet:");
+            log.info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+            
+            // Afficher le payload brut ligne par ligne (max 1000 chars)
+            if (payload.length() > 1000) {
+                log.info(payload.substring(0, 1000));
+                log.info("... (truncated, {} chars total)", payload.length());
+            } else {
+                log.info(payload);
+            }
+            log.info("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+
+            // Déterminer comment traiter selon le topic
+            if (topic != null && topic.contains("capacity/total")) {
+                // Le topic capacity envoie juste un nombre (la capacité totale)
+                log.info("💾 Topic capacité détecté - valeur simple: {} (ignorée pour le modèle complet)", payload);
+                return; 
+            }
+            
+            // Parse le JSON complet pour les autres topics
+            JsonNode rootNode = objectMapper.readTree(payload);
+            
+            // Afficher la structure du JSON reçu
+            log.info("📊 Structure JSON reçue:");
+            log.info(objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(rootNode).substring(0, 500));
+            
+            // Créer le snapshot
+            BmsSnapshot snapshot = parseFullSnapshot(rootNode);
+            
+            // Sauvegarder
+            snapshotService.saveSnapshot(snapshot);
+            
+            log.info("✅ Snapshot BMS sauvegardé pour device: {}", snapshot.getDeviceId());
+
+        } catch (Exception e) {
+            log.error("❌ Erreur lors du traitement du message MQTT", e);
+            log.error("Exception details:", e);
+        }
+    }
+
+    private BmsSnapshot parseFullSnapshot(JsonNode rootNode) {
+        String deviceId = rootNode.has("deviceId") ? rootNode.get("deviceId").asText() : "SEPLOS-001";
+        LocalDateTime timestamp = LocalDateTime.now();
+
+        BmsSnapshot snapshot = BmsSnapshot.builder()
+                .deviceId(deviceId)
+                .timestamp(timestamp)
+                .systemData(parseSystemData(rootNode, deviceId, timestamp))
+                .capacityData(parseCapacityData(rootNode, deviceId, timestamp))
+                .voltageData(parseVoltageData(rootNode, deviceId, timestamp))
+                .currentData(parseCurrentData(rootNode, deviceId, timestamp))
+                .temperatureData(parseTemperatureData(rootNode, deviceId, timestamp))
+                .cellsData(parseCellsData(rootNode, deviceId, timestamp))
+                .cellTemperatureData(parseCellTemperatureData(rootNode, deviceId, timestamp))
+                .picData(parsePicData(rootNode, deviceId, timestamp))
+                .infoData(parseInfoData(rootNode, deviceId, timestamp))
+                .settingsData(parseSettingsData(rootNode, deviceId, timestamp))
+                .functionData(parseFunctionData(rootNode, deviceId, timestamp))
+                .build();
+        
+        // Logging exhaustif de ce qui a été parsé
+        log.info("📊 Snapshot parsé pour device: {}", deviceId);
+        log.info("   - systemData: {}", snapshot.getSystemData() != null ? "✅" : "❌");
+        log.info("   - capacityData (SOC/SOH): {}", 
+            snapshot.getCapacityData() != null && snapshot.getCapacityData().getSoc() != null ? 
+            "✅ SOC=" + snapshot.getCapacityData().getSoc() : "❌ null");
+        log.info("   - voltageData: {}", snapshot.getVoltageData() != null ? "✅" : "❌");
+        log.info("   - currentData: {}", snapshot.getCurrentData() != null ? "✅" : "❌");
+        log.info("   - temperatureData: {}", snapshot.getTemperatureData() != null ? "✅" : "❌");
+        log.info("   - cellsData: {}", snapshot.getCellsData() != null ? "✅" : "❌");
+        log.info("   - cellTemperatureData: {}", snapshot.getCellTemperatureData() != null ? "✅" : "❌");
+        log.info("   - picData: {}", snapshot.getPicData() != null ? "✅" : "❌");
+        log.info("   - infoData: {}", snapshot.getInfoData() != null ? "✅" : "❌");
+        log.info("   - settingsData: {}", snapshot.getSettingsData() != null ? "✅" : "❌");
+        log.info("   - functionData: {}", snapshot.getFunctionData() != null ? "✅" : "❌");
+        
+        return snapshot;
+    }
+
+    private SystemData parseSystemData(JsonNode root, String deviceId, LocalDateTime timestamp) {
+        JsonNode systemInfo = root.has("systemInfo") ? root.get("systemInfo") : root;
+        
+        return SystemData.builder()
+                .deviceId(deviceId)
+                .timestamp(timestamp)
+                .bmsModel(systemInfo.has("bmsModel") ? systemInfo.get("bmsModel").asText() : null)
+                .firmwareVersion(systemInfo.has("firmwareVersion") ? systemInfo.get("firmwareVersion").asText() : null)
+                .hardwareVersion(systemInfo.has("hardwareVersion") ? systemInfo.get("hardwareVersion").asText() : null)
+                .serialNumber(systemInfo.has("serialNumber") ? systemInfo.get("serialNumber").asText() : null)
+                .manufacturer(systemInfo.has("manufacturer") ? systemInfo.get("manufacturer").asText() : null)
+                .uptimeSeconds(systemInfo.has("uptimeSeconds") ? systemInfo.get("uptimeSeconds").asLong() : null)
+                .totalOperatingHours(systemInfo.has("totalOperatingHours") ? systemInfo.get("totalOperatingHours").asLong() : null)
+                .chargingHours(systemInfo.has("chargingHours") ? systemInfo.get("chargingHours").asLong() : null)
+                .dischargingHours(systemInfo.has("dischargingHours") ? systemInfo.get("dischargingHours").asLong() : null)
+                .idleHours(systemInfo.has("idleHours") ? systemInfo.get("idleHours").asLong() : null)
+                .bootCount(systemInfo.has("bootCount") ? systemInfo.get("bootCount").asInt() : null)
+                .resetCount(systemInfo.has("resetCount") ? systemInfo.get("resetCount").asInt() : null)
+                .errorCount(systemInfo.has("errorCount") ? systemInfo.get("errorCount").asInt() : null)
+                .cpuUsage(systemInfo.has("cpuUsage") ? systemInfo.get("cpuUsage").asDouble() : null)
+                .memoryUsage(systemInfo.has("memoryUsage") ? systemInfo.get("memoryUsage").asDouble() : null)
+                .internalTemperature(systemInfo.has("internalTemperature") ? systemInfo.get("internalTemperature").asDouble() : null)
+                .communicationProtocol(systemInfo.has("communicationProtocol") ? systemInfo.get("communicationProtocol").asText() : null)
+                .baudRate(systemInfo.has("baudRate") ? systemInfo.get("baudRate").asInt() : null)
+                .canCommunication(systemInfo.has("canCommunication") ? systemInfo.get("canCommunication").asBoolean() : null)
+                .rs485Communication(systemInfo.has("rs485Communication") ? systemInfo.get("rs485Communication").asBoolean() : null)
+                .bluetoothEnabled(systemInfo.has("bluetoothEnabled") ? systemInfo.get("bluetoothEnabled").asBoolean() : null)
+                .configuredCellCount(systemInfo.has("configuredCellCount") ? systemInfo.get("configuredCellCount").asInt() : null)
+                .configuredTempSensors(systemInfo.has("configuredTempSensors") ? systemInfo.get("configuredTempSensors").asInt() : null)
+                .batteryType(systemInfo.has("batteryType") ? systemInfo.get("batteryType").asText() : null)
+                .totalDataPoints(systemInfo.has("totalDataPoints") ? systemInfo.get("totalDataPoints").asLong() : null)
+                .loggingEnabled(systemInfo.has("loggingEnabled") ? systemInfo.get("loggingEnabled").asBoolean() : null)
+                .communicationErrors(systemInfo.has("communicationErrors") ? systemInfo.get("communicationErrors").asInt() : null)
+                .signalStrength(systemInfo.has("signalStrength") ? systemInfo.get("signalStrength").asDouble() : null)
+                .build();
+    }
+
+    private CapacityData parseCapacityData(JsonNode root, String deviceId, LocalDateTime timestamp) {
+        JsonNode batteryPack = root.has("batteryPack") ? root.get("batteryPack") : root;
+        
+        return CapacityData.builder()
+                .deviceId(deviceId)
+                .timestamp(timestamp)
+                .remainingCapacity(batteryPack.has("remainingCapacity") ? batteryPack.get("remainingCapacity").asDouble() : null)
+                .totalCapacity(batteryPack.has("totalCapacity") ? batteryPack.get("totalCapacity").asDouble() : null)
+                .nominalCapacity(batteryPack.has("nominalCapacity") ? batteryPack.get("nominalCapacity").asDouble() : null)
+                .soc(batteryPack.has("soc") ? batteryPack.get("soc").asDouble() : null)
+                .soh(batteryPack.has("soh") ? batteryPack.get("soh").asDouble() : null)
+                .totalCycles(batteryPack.has("totalCycles") ? batteryPack.get("totalCycles").asInt() : null)
+                .chargeCycles(batteryPack.has("chargeCycles") ? batteryPack.get("chargeCycles").asInt() : null)
+                .dischargeCycles(batteryPack.has("dischargeCycles") ? batteryPack.get("dischargeCycles").asInt() : null)
+                .totalEnergyCharged(batteryPack.has("totalEnergyCharged") ? batteryPack.get("totalEnergyCharged").asDouble() : null)
+                .totalEnergyDischarged(batteryPack.has("totalEnergyDischarged") ? batteryPack.get("totalEnergyDischarged").asDouble() : null)
+                .build();
+    }
+
+    private VoltageData parseVoltageData(JsonNode root, String deviceId, LocalDateTime timestamp) {
+        JsonNode batteryPack = root.has("batteryPack") ? root.get("batteryPack") : root;
+        
+        return VoltageData.builder()
+                .deviceId(deviceId)
+                .timestamp(timestamp)
+                .totalVoltage(batteryPack.has("totalVoltage") ? batteryPack.get("totalVoltage").asDouble() : null)
+                .maxChargeVoltage(batteryPack.has("maxChargeVoltage") ? batteryPack.get("maxChargeVoltage").asDouble() : null)
+                .minDischargeVoltage(batteryPack.has("minDischargeVoltage") ? batteryPack.get("minDischargeVoltage").asDouble() : null)
+                .build();
+    }
+
+    private CurrentData parseCurrentData(JsonNode root, String deviceId, LocalDateTime timestamp) {
+        JsonNode batteryPack = root.has("batteryPack") ? root.get("batteryPack") : root;
+        
+        return CurrentData.builder()
+                .deviceId(deviceId)
+                .timestamp(timestamp)
+                .current(batteryPack.has("current") ? batteryPack.get("current").asDouble() : null)
+                .power(batteryPack.has("power") ? batteryPack.get("power").asDouble() : null)
+                .maxChargeCurrent(batteryPack.has("maxChargeCurrent") ? batteryPack.get("maxChargeCurrent").asDouble() : null)
+                .maxDischargeCurrent(batteryPack.has("maxDischargeCurrent") ? batteryPack.get("maxDischargeCurrent").asDouble() : null)
+                .chargeEnabled(batteryPack.has("chargeEnabled") ? batteryPack.get("chargeEnabled").asBoolean() : null)
+                .dischargeEnabled(batteryPack.has("dischargeEnabled") ? batteryPack.get("dischargeEnabled").asBoolean() : null)
+                .mode(batteryPack.has("mode") ? batteryPack.get("mode").asText() : null)
+                .build();
+    }
+
+    private TemperatureData parseTemperatureData(JsonNode root, String deviceId, LocalDateTime timestamp) {
+        // Calculer les températures moyennes/min/max depuis le tableau temperatures
+        if (root.has("temperatures") && root.get("temperatures").isArray()) {
+            JsonNode temps = root.get("temperatures");
+            double sum = 0, max = Double.MIN_VALUE, min = Double.MAX_VALUE;
+            int count = 0;
+            
+            for (JsonNode temp : temps) {
+                if (temp.has("value")) {
+                    double value = temp.get("value").asDouble();
+                    sum += value;
+                    max = Math.max(max, value);
+                    min = Math.min(min, value);
+                    count++;
+                }
+            }
+            
+            return TemperatureData.builder()
+                    .deviceId(deviceId)
+                    .timestamp(timestamp)
+                    .avgCellTemperature(count > 0 ? sum / count : null)
+                    .maxCellTemperature(count > 0 ? max : null)
+                    .minCellTemperature(count > 0 ? min : null)
+                    .temperatureDifference(count > 0 ? max - min : null)
+                    .build();
+        }
+        
+        return TemperatureData.builder()
+                .deviceId(deviceId)
+                .timestamp(timestamp)
+                .build();
+    }
+
+    private CellsData parseCellsData(JsonNode root, String deviceId, LocalDateTime timestamp) {
+        List<CellVoltageData> cells = new ArrayList<>();
+        
+        if (root.has("cells") && root.get("cells").isArray()) {
+            for (JsonNode cell : root.get("cells")) {
+                cells.add(CellVoltageData.builder()
+                        .cellNumber(cell.has("cellNumber") ? cell.get("cellNumber").asInt() : null)
+                        .voltage(cell.has("voltage") ? cell.get("voltage").asInt() : null)
+                        .isBalancing(cell.has("isBalancing") ? cell.get("isBalancing").asBoolean() : null)
+                        .internalResistance(cell.has("internalResistance") ? cell.get("internalResistance").asDouble() : null)
+                        .capacity(cell.has("capacity") ? cell.get("capacity").asInt() : null)
+                        .soc(cell.has("soc") ? cell.get("soc").asDouble() : null)
+                        .build());
+            }
+        }
+        
+        JsonNode batteryPack = root.has("batteryPack") ? root.get("batteryPack") : root;
+        
+        return CellsData.builder()
+                .deviceId(deviceId)
+                .timestamp(timestamp)
+                .numberOfCellsInSeries(batteryPack.has("numberOfCellsInSeries") ? batteryPack.get("numberOfCellsInSeries").asInt() : null)
+                .numberOfCellsInParallel(batteryPack.has("numberOfCellsInParallel") ? batteryPack.get("numberOfCellsInParallel").asInt() : null)
+                .chemistry(batteryPack.has("chemistry") ? batteryPack.get("chemistry").asText() : null)
+                .cells(cells)
+                .build();
+    }
+
+    private CellTemperatureData parseCellTemperatureData(JsonNode root, String deviceId, LocalDateTime timestamp) {
+        List<TemperatureSensor> sensors = new ArrayList<>();
+        
+        if (root.has("temperatures") && root.get("temperatures").isArray()) {
+            for (JsonNode temp : root.get("temperatures")) {
+                sensors.add(TemperatureSensor.builder()
+                        .sensorNumber(temp.has("sensorNumber") ? temp.get("sensorNumber").asInt() : null)
+                        .value(temp.has("value") ? temp.get("value").asDouble() : null)
+                        .build());
+            }
+        }
+        
+        return CellTemperatureData.builder()
+                .deviceId(deviceId)
+                .timestamp(timestamp)
+                .sensors(sensors)
+                .build();
+    }
+
+    private PicData parsePicData(JsonNode root, String deviceId, LocalDateTime timestamp) {
+        JsonNode alarms = root.has("alarms") ? root.get("alarms") : null;
+        JsonNode warnings = root.has("warnings") ? root.get("warnings") : null;
+        
+        PicData.PicDataBuilder builder = PicData.builder()
+                .deviceId(deviceId)
+                .timestamp(timestamp);
+        
+        // Parse alarms
+        if (alarms != null) {
+            if (alarms.has("cellOverVoltage")) builder.cellOverVoltage(alarms.get("cellOverVoltage").asBoolean());
+            if (alarms.has("cellUnderVoltage")) builder.cellUnderVoltage(alarms.get("cellUnderVoltage").asBoolean());
+            if (alarms.has("cellVoltageDifferenceTooHigh")) builder.cellVoltageDifferenceTooHigh(alarms.get("cellVoltageDifferenceTooHigh").asBoolean());
+            if (alarms.has("packOverVoltage")) builder.packOverVoltage(alarms.get("packOverVoltage").asBoolean());
+            if (alarms.has("packUnderVoltage")) builder.packUnderVoltage(alarms.get("packUnderVoltage").asBoolean());
+            if (alarms.has("chargeOverCurrent")) builder.chargeOverCurrent(alarms.get("chargeOverCurrent").asBoolean());
+            if (alarms.has("dischargeOverCurrent")) builder.dischargeOverCurrent(alarms.get("dischargeOverCurrent").asBoolean());
+            if (alarms.has("shortCircuit")) builder.shortCircuit(alarms.get("shortCircuit").asBoolean());
+        }
+        
+        // Parse warnings
+        if (warnings != null) {
+            if (warnings.has("cellVoltageApproachingHigh")) builder.cellVoltageApproachingHigh(warnings.get("cellVoltageApproachingHigh").asBoolean());
+            if (warnings.has("cellVoltageApproachingLow")) builder.cellVoltageApproachingLow(warnings.get("cellVoltageApproachingLow").asBoolean());
+            if (warnings.has("cellImbalanceDetected")) builder.cellImbalanceDetected(warnings.get("cellImbalanceDetected").asBoolean());
+            if (warnings.has("balancingRecommended")) builder.balancingRecommended(warnings.get("balancingRecommended").asBoolean());
+        }
+        
+        return builder.build();
+    }
+
+    private InfoData parseInfoData(JsonNode root, String deviceId, LocalDateTime timestamp) {
+        return InfoData.builder()
+                .deviceId(deviceId)
+                .timestamp(timestamp)
+                .status("NORMAL")
+                .connectionStatus("CONNECTED")
+                .activeAlarmCount(0)
+                .activeWarningCount(0)
+                .build();
+    }
+
+    private SettingsData parseSettingsData(JsonNode root, String deviceId, LocalDateTime timestamp) {
+        return SettingsData.builder()
+                .deviceId(deviceId)
+                .timestamp(timestamp)
+                .build();
+    }
+
+    private FunctionData parseFunctionData(JsonNode root, String deviceId, LocalDateTime timestamp) {
+        return FunctionData.builder()
+                .deviceId(deviceId)
+                .timestamp(timestamp)
+                .operatingMode("AUTO")
+                .build();
+    }
+}

@@ -1,0 +1,17 @@
+name: Scrum Master - OpenProject
+
+description: |-
+  Ce workflow automatise la gestion des projets, epics, user stories et sprints dans OpenProject pour le rôle de Scrum master, en s’appuyant sur l’agent-openproject BMAD.
+
+steps:
+  - name: Vérifier la connexion OpenProject
+    run: python3 bmb/agents/agent-openproject/test_get_user.py
+  - name: Créer le projet Scrum
+    run: python3 bmb/agents/agent-openproject/test_create_project.py
+  - name: Créer epics, user stories et sprint
+    run: python3 bmb/agents/agent-openproject/test_epic_story_sprint.py
+  - name: Resynchroniser la hiérarchie
+    run: python3 bmb/agents/agent-openproject/resync_user_stories.py
+
+# Ce workflow peut être enrichi pour inclure la synchronisation avec d’autres outils,
+# la génération de rapports, ou l’intégration avec d’autres agents BMAD.

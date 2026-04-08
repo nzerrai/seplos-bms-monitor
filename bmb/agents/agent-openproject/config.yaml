@@ -1,0 +1,5 @@
+# Configuration de l'agent-openproject
+openproject:
+  api_url: "http://localhost:8090/api/v3"
+  api_key: "fffb790c03f23e7a3e9ba45b1cee437c98b680dec7a8d7adf6391f41b11b2675"
+  project_name: seplos-bms-monitor

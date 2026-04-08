@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/home/seplos/seplos-bms-monitor/bmb/agents/agent-openproject/resync_user_stories.py", line 39, in <module>
+    resync()
+    ~~~~~~^^
+  File "/home/seplos/seplos-bms-monitor/bmb/agents/agent-openproject/resync_user_stories.py", line 29, in resync
+    epics = get_epics()
+  File "/home/seplos/seplos-bms-monitor/bmb/agents/agent-openproject/resync_user_stories.py", line 19, in get_epics
+    return [wp for wp in resp.json()['_embedded']['elements'] if wp['_links']['type']['title'].lower() in ["epic", "task"]]
+                         ~~~~~~~~~~~^^^^^^^^^^^^^
+KeyError: '_embedded'
