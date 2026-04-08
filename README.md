@@ -332,3 +332,4 @@ Les logs sont disponibles dans la console du backend avec différents niveaux:
 ## License
 
 Ce projet est développé pour monitorer les systèmes BMS Seplos.
+# seplos-bms-monitor
